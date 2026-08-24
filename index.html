@@ -1,0 +1,2690 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Phigros File Manager</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Inter:wght@300;400;500;600&family=Roboto:wght@300;400;500&display=swap');
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        :root {
+            --safe-top: env(safe-area-inset-top, 0px);
+            --safe-bottom: env(safe-area-inset-bottom, 0px);
+            --safe-left: env(safe-area-inset-left, 0px);
+            --safe-right: env(safe-area-inset-right, 0px);
+        }
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #08090c;
+            font-family: 'Inter', 'Roboto', sans-serif;
+            color: #e2e8f0;
+            touch-action: manipulation;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-font-smoothing: antialiased;
+        }
+        canvas#bgCanvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            display: block;
+            pointer-events: none;
+        }
+        .ripple-container {
+            position: relative;
+            overflow: hidden;
+        }
+        .ripple {
+            position: absolute;
+            border-radius: 50%;
+            background: rgba(110, 215, 255, 0.25);
+            transform: scale(0);
+            opacity: 1;
+            animation: ripple-anim 0.55s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+            pointer-events: none;
+        }
+        @keyframes ripple-anim {
+            to {
+                transform: scale(4);
+                opacity: 0;
+            }
+        }
+
+        .file-manager {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 960px;
+            height: 640px;
+            background: rgba(8, 9, 12, 0.78);
+            backdrop-filter: blur(28px) saturate(1.5);
+            -webkit-backdrop-filter: blur(28px) saturate(1.5);
+            border: 1px solid rgba(110, 215, 255, 0.15);
+            border-radius: 20px;
+            box-shadow: 0 0 0 1px rgba(110, 215, 255, 0.05), 0 24px 80px rgba(0, 0, 0, 0.65), 0 0 50px rgba(110, 215, 255, 0.08);
+            display: flex;
+            flex-direction: column;
+            z-index: 10;
+            overflow: hidden;
+            transition: all 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .file-manager.minimized {
+            transform: translate(-50%, -50%) scale(0.08);
+            opacity: 0;
+            pointer-events: none;
+        }
+        .file-manager::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 20px;
+            padding: 1.5px;
+            background: linear-gradient(180deg, rgba(110, 215, 255, 0.35) 0%, rgba(110, 215, 255, 0) 40%, rgba(110, 215, 255, 0) 60%, rgba(110, 215, 255, 0.18) 100%);
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            pointer-events: none;
+            opacity: 0.6;
+            z-index: 5;
+        }
+
+        .fm-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 24px;
+            background: rgba(15, 18, 25, 0.6);
+            border-bottom: 1px solid rgba(110, 215, 255, 0.1);
+            flex-shrink: 0;
+            z-index: 6;
+        }
+        .fm-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 13px;
+            font-weight: 500;
+            letter-spacing: 1px;
+            color: #6ed7ff;
+            text-shadow: 0 0 12px rgba(110, 215, 255, 0.4);
+            min-width: 0;
+        }
+        .fm-icon {
+            width: 18px;
+            height: 18px;
+            opacity: 0.9;
+            flex-shrink: 0;
+        }
+        .fm-status {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-left: 12px;
+            padding: 3px 10px;
+            background: rgba(110, 215, 255, 0.08);
+            border: 1px solid rgba(110, 215, 255, 0.15);
+            border-radius: 20px;
+            font-size: 10px;
+            letter-spacing: 0.5px;
+            white-space: nowrap;
+        }
+        .status-dot {
+            width: 6px;
+            height: 6px;
+            background: #4ade80;
+            border-radius: 50%;
+            box-shadow: 0 0 8px #4ade80;
+            animation: pulse 2s ease-in-out infinite;
+            flex-shrink: 0;
+        }
+        @keyframes pulse {
+            0%,
+            100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.4;
+            }
+        }
+        .fm-controls {
+            display: flex;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+        .ctrl-btn {
+            width: 30px;
+            height: 30px;
+            border: none;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            color: #94a3b8;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+        }
+        .ctrl-btn:hover {
+            background: rgba(110, 215, 255, 0.15);
+            color: #6ed7ff;
+            box-shadow: 0 0 14px rgba(110, 215, 255, 0.2);
+            transform: translateY(-1px);
+        }
+        .ctrl-btn.close:hover {
+            background: rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+            box-shadow: 0 0 14px rgba(239, 68, 68, 0.2);
+        }
+
+        /* Mobile hamburger button */
+        .mobile-menu-btn {
+            display: none;
+            width: 32px;
+            height: 32px;
+            border: none;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            color: #94a3b8;
+            cursor: pointer;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            transition: all 0.2s;
+        }
+        .mobile-menu-btn:hover {
+            background: rgba(110, 215, 255, 0.15);
+            color: #6ed7ff;
+        }
+
+        .fm-path {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 10px 24px;
+            background: rgba(15, 18, 25, 0.4);
+            border-bottom: 1px solid rgba(110, 215, 255, 0.06);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            min-height: 42px;
+            flex-shrink: 0;
+            overflow-x: auto;
+            white-space: nowrap;
+            z-index: 5;
+            scrollbar-width: none;
+        }
+        .fm-path::-webkit-scrollbar {
+            display: none;
+        }
+        .crumb {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            color: #64748b;
+            cursor: default;
+            transition: all 0.2s;
+        }
+        .crumb.clickable {
+            color: #6ed7ff;
+            cursor: pointer;
+            padding: 2px 8px;
+            border-radius: 6px;
+        }
+        .crumb.clickable:hover {
+            background: rgba(110, 215, 255, 0.1);
+            text-shadow: 0 0 8px rgba(110, 215, 255, 0.4);
+        }
+        .crumb-sep {
+            color: #334155;
+            font-size: 10px;
+            flex-shrink: 0;
+        }
+        .crumb-current {
+            color: #e2e8f0;
+            font-weight: 500;
+            padding: 2px 8px;
+        }
+        .crumb-back {
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 6px;
+            cursor: pointer;
+            color: #94a3b8;
+            margin-right: 8px;
+            transition: all 0.2s;
+            border: 1px solid transparent;
+            flex-shrink: 0;
+        }
+        .crumb-back:hover {
+            background: rgba(110, 215, 255, 0.1);
+            color: #6ed7ff;
+            border-color: rgba(110, 215, 255, 0.2);
+        }
+        .crumb-back.disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+            pointer-events: none;
+        }
+
+        .fm-body {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+            min-height: 0;
+            position: relative;
+            z-index: 4;
+        }
+        .fm-sidebar {
+            width: 190px;
+            background: rgba(12, 14, 20, 0.5);
+            border-right: 1px solid rgba(110, 215, 255, 0.08);
+            padding: 16px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            flex-shrink: 0;
+            transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 8;
+        }
+        .nav-item {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            color: #94a3b8;
+            font-size: 13px;
+            font-weight: 500;
+            overflow: hidden;
+        }
+        .nav-item svg {
+            width: 18px;
+            height: 18px;
+            opacity: 0.7;
+            transition: all 0.25s;
+            flex-shrink: 0;
+        }
+        .nav-item:hover {
+            background: rgba(110, 215, 255, 0.06);
+            color: #cbd5e1;
+        }
+        .nav-item:hover svg {
+            opacity: 1;
+            filter: drop-shadow(0 0 6px rgba(110, 215, 255, 0.5));
+        }
+        .nav-item.active {
+            background: rgba(110, 215, 255, 0.1);
+            color: #6ed7ff;
+            border: 1px solid rgba(110, 215, 255, 0.2);
+            box-shadow: 0 2px 8px rgba(110, 215, 255, 0.08);
+        }
+        .nav-item.active svg {
+            opacity: 1;
+            stroke: #6ed7ff;
+            filter: drop-shadow(0 0 8px rgba(110, 215, 255, 0.6));
+        }
+        .nav-glow {
+            position: absolute;
+            left: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 3px;
+            height: 0;
+            background: #6ed7ff;
+            border-radius: 0 3px 3px 0;
+            box-shadow: 0 0 12px #6ed7ff;
+            transition: height 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .nav-item.active .nav-glow {
+            height: 60%;
+        }
+        .nav-item.scan-btn {
+            background: rgba(74, 222, 128, 0.08);
+            color: #4ade80;
+            border: 1px solid rgba(74, 222, 128, 0.15);
+            margin-bottom: 4px;
+        }
+        .nav-item.scan-btn:hover {
+            background: rgba(74, 222, 128, 0.15);
+            box-shadow: 0 0 16px rgba(74, 222, 128, 0.15);
+            transform: translateY(-1px);
+        }
+        .nav-item.scan-btn svg {
+            stroke: #4ade80;
+        }
+        .sidebar-divider {
+            height: 1px;
+            background: rgba(110, 215, 255, 0.1);
+            margin: 12px 8px;
+            flex-shrink: 0;
+        }
+        .storage-info {
+            margin-top: auto;
+            padding: 0 6px;
+        }
+        .storage-label {
+            font-size: 10px;
+            letter-spacing: 1.5px;
+            color: #475569;
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+        .storage-bar {
+            height: 4px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 2px;
+            overflow: hidden;
+            margin-bottom: 6px;
+        }
+        .storage-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #6ed7ff, #3b82f6);
+            border-radius: 2px;
+            box-shadow: 0 0 10px rgba(110, 215, 255, 0.4);
+            transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .storage-text {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            color: #64748b;
+        }
+
+        /* Sidebar overlay for mobile */
+        .sidebar-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.6);
+            z-index: 7;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+        }
+        .sidebar-overlay.active {
+            opacity: 1;
+            pointer-events: all;
+        }
+        .sidebar-close-btn {
+            display: none;
+            width: 100%;
+            padding: 10px;
+            border: none;
+            border-radius: 10px;
+            background: rgba(239, 68, 68, 0.1);
+            color: #ef4444;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            cursor: pointer;
+            margin-bottom: 8px;
+            transition: all 0.2s;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+        .sidebar-close-btn:hover {
+            background: rgba(239, 68, 68, 0.2);
+        }
+
+        .fm-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            min-width: 0;
+        }
+        .content-header {
+            display: flex;
+            padding: 10px 24px;
+            background: rgba(15, 18, 25, 0.3);
+            border-bottom: 1px solid rgba(110, 215, 255, 0.06);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            letter-spacing: 1.5px;
+            color: #475569;
+            font-weight: 600;
+            flex-shrink: 0;
+        }
+        .header-cell {
+            flex: 1;
+        }
+        .header-cell.name {
+            flex: 2.5;
+        }
+        .header-cell.size {
+            flex: 1;
+            text-align: right;
+        }
+        .header-cell.date {
+            flex: 1.5;
+            text-align: right;
+        }
+        .header-cell.type {
+            flex: 1;
+            text-align: right;
+        }
+        .file-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 4px 0;
+            position: relative;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: thin;
+        }
+        .file-list::-webkit-scrollbar {
+            width: 6px;
+        }
+        .file-list::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .file-list::-webkit-scrollbar-thumb {
+            background: rgba(110, 215, 255, 0.15);
+            border-radius: 3px;
+        }
+        .file-list::-webkit-scrollbar-thumb:hover {
+            background: rgba(110, 215, 255, 0.3);
+        }
+        .file-row {
+            display: flex;
+            align-items: center;
+            padding: 11px 24px;
+            margin: 0 8px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            font-size: 13px;
+            color: #cbd5e1;
+            position: relative;
+            overflow: hidden;
+            opacity: 0;
+            transform: translateY(8px);
+            animation: stagger-in 0.35s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+        }
+        @keyframes stagger-in {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .file-row::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: #6ed7ff;
+            box-shadow: 0 0 10px #6ed7ff;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        .file-row:hover {
+            background: rgba(110, 215, 255, 0.06);
+            transform: translateX(2px);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+        }
+        .file-row:hover::before {
+            opacity: 0.6;
+        }
+        .file-row.selected {
+            background: rgba(110, 215, 255, 0.1);
+            border: 1px solid rgba(110, 215, 255, 0.2);
+            box-shadow: 0 0 16px rgba(110, 215, 255, 0.06);
+        }
+        .file-row.selected::before {
+            opacity: 1;
+        }
+        .file-row.folder-row {
+            color: #a5f3fc;
+        }
+        .file-cell {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+        .file-cell.name {
+            flex: 2.5;
+        }
+        .file-cell.name span {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .file-cell.size {
+            flex: 1;
+            text-align: right;
+            justify-content: flex-end;
+            color: #94a3b8;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+        .file-cell.date {
+            flex: 1.5;
+            text-align: right;
+            justify-content: flex-end;
+            color: #64748b;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+        .file-cell.type {
+            flex: 1;
+            text-align: right;
+            justify-content: flex-end;
+        }
+        .file-icon {
+            width: 20px;
+            height: 20px;
+            opacity: 0.8;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+        .file-row:hover .file-icon {
+            opacity: 1;
+            filter: drop-shadow(0 0 6px rgba(110, 215, 255, 0.4));
+        }
+        .type-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            font-family: 'JetBrains Mono', monospace;
+            white-space: nowrap;
+        }
+        .type-image {
+            background: rgba(110, 215, 255, 0.12);
+            color: #6ed7ff;
+            border: 1px solid rgba(110, 215, 255, 0.2);
+        }
+        .type-audio {
+            background: rgba(168, 85, 247, 0.12);
+            color: #c084fc;
+            border: 1px solid rgba(168, 85, 247, 0.2);
+        }
+        .type-video {
+            background: rgba(245, 158, 11, 0.12);
+            color: #f59e0b;
+            border: 1px solid rgba(245, 158, 11, 0.2);
+        }
+        .type-doc {
+            background: rgba(74, 222, 128, 0.12);
+            color: #4ade80;
+            border: 1px solid rgba(74, 222, 128, 0.2);
+        }
+        .type-code {
+            background: rgba(251, 146, 60, 0.12);
+            color: #fb923c;
+            border: 1px solid rgba(251, 146, 60, 0.2);
+        }
+        .type-zip {
+            background: rgba(248, 113, 113, 0.12);
+            color: #f87171;
+            border: 1px solid rgba(248, 113, 113, 0.2);
+        }
+        .type-folder {
+            background: rgba(110, 215, 255, 0.12);
+            color: #6ed7ff;
+            border: 1px solid rgba(110, 215, 255, 0.2);
+        }
+        .fm-footer {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 24px;
+            background: rgba(15, 18, 25, 0.6);
+            border-top: 1px solid rgba(110, 215, 255, 0.08);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            color: #475569;
+            transition: margin-bottom 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            flex-shrink: 0;
+            z-index: 6;
+        }
+        .fm-footer.player-open {
+            margin-bottom: 90px;
+        }
+        .footer-sep {
+            color: #334155;
+            flex-shrink: 0;
+        }
+        .footer-time {
+            margin-left: auto;
+            color: #6ed7ff;
+            text-shadow: 0 0 8px rgba(110, 215, 255, 0.3);
+            flex-shrink: 0;
+        }
+
+        .filter-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 24px;
+            background: rgba(15, 18, 25, 0.35);
+            border-bottom: 1px solid rgba(110, 215, 255, 0.06);
+            flex-wrap: wrap;
+            flex-shrink: 0;
+            z-index: 4;
+            transition: all 0.3s;
+        }
+        .filter-bar label {
+            font-size: 10px;
+            letter-spacing: 0.8px;
+            color: #64748b;
+            font-family: 'JetBrains Mono', monospace;
+            margin-right: 4px;
+            white-space: nowrap;
+        }
+        .filter-bar select,
+        .filter-bar input {
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(110, 215, 255, 0.2);
+            border-radius: 6px;
+            color: #e2e8f0;
+            padding: 4px 8px;
+            font-size: 11px;
+            font-family: 'JetBrains Mono', monospace;
+            outline: none;
+        }
+        .filter-bar select option {
+            background: #0d1117;
+        }
+        .filter-bar input[type="number"] {
+            width: 70px;
+        }
+        .filter-bar input[type="date"] {
+            color-scheme: dark;
+            width: 130px;
+        }
+        .filter-btn {
+            padding: 5px 12px;
+            border-radius: 6px;
+            border: 1px solid rgba(110, 215, 255, 0.25);
+            background: rgba(110, 215, 255, 0.08);
+            color: #6ed7ff;
+            font-size: 10px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-family: 'JetBrains Mono', monospace;
+            white-space: nowrap;
+        }
+        .filter-btn:hover {
+            background: rgba(110, 215, 255, 0.18);
+            box-shadow: 0 0 8px rgba(110, 215, 255, 0.2);
+        }
+        .filter-btn.clear {
+            color: #94a3b8;
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        /* Filter toggle for mobile */
+        .filter-toggle-btn {
+            display: none;
+            padding: 4px 10px;
+            border-radius: 6px;
+            border: 1px solid rgba(110, 215, 255, 0.2);
+            background: rgba(110, 215, 255, 0.05);
+            color: #6ed7ff;
+            font-size: 10px;
+            cursor: pointer;
+            font-family: 'JetBrains Mono', monospace;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+        }
+
+        .audio-player {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 90px;
+            background: rgba(10, 12, 18, 0.95);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-top: 1px solid rgba(110, 215, 255, 0.15);
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 0 24px;
+            transform: translateY(100%);
+            transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 20;
+        }
+        .audio-player.open {
+            transform: translateY(0);
+        }
+        .ap-info {
+            width: 180px;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+        .ap-title {
+            font-size: 12px;
+            color: #e2e8f0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .ap-sub {
+            font-size: 10px;
+            color: #475569;
+            margin-top: 2px;
+            font-family: 'JetBrains Mono', monospace;
+        }
+        .ap-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            border: none;
+            background: rgba(110, 215, 255, 0.1);
+            color: #6ed7ff;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+            border: 1px solid rgba(110, 215, 255, 0.2);
+            flex-shrink: 0;
+        }
+        .ap-btn:hover {
+            background: rgba(110, 215, 255, 0.2);
+            box-shadow: 0 0 16px rgba(110, 215, 255, 0.25);
+            transform: scale(1.08);
+        }
+        .ap-controls {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 0;
+        }
+        .ap-progress {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .ap-progress input[type="range"] {
+            flex: 1;
+            height: 4px;
+            -webkit-appearance: none;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            outline: none;
+            cursor: pointer;
+            min-width: 0;
+        }
+        .ap-progress input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #6ed7ff;
+            box-shadow: 0 0 8px #6ed7ff;
+            cursor: pointer;
+        }
+        .ap-time {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            color: #94a3b8;
+            min-width: 35px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+        .ap-viz-wrap {
+            height: 30px;
+            position: relative;
+        }
+        .ap-viz-wrap canvas {
+            width: 100%;
+            height: 100%;
+        }
+        .ap-close {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            border: none;
+            background: rgba(255, 255, 255, 0.05);
+            color: #94a3b8;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .ap-close:hover {
+            background: rgba(239, 68, 68, 0.15);
+            color: #ef4444;
+        }
+
+        .video-modal-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.35s;
+        }
+        .video-modal-overlay.active {
+            opacity: 1;
+            pointer-events: all;
+        }
+        .video-modal {
+            width: 816px;
+            height: 544px;
+            background: rgba(8, 9, 12, 0.85);
+            backdrop-filter: blur(28px);
+            -webkit-backdrop-filter: blur(28px);
+            border: 1px solid rgba(110, 215, 255, 0.15);
+            border-radius: 18px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            position: relative;
+        }
+        .video-modal::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 18px;
+            padding: 1.5px;
+            background: linear-gradient(180deg, rgba(110, 215, 255, 0.35), rgba(110, 215, 255, 0) 40%, rgba(110, 215, 255, 0) 60%, rgba(110, 215, 255, 0.15));
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            pointer-events: none;
+            z-index: 5;
+        }
+        .vm-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 22px;
+            background: rgba(15, 18, 25, 0.6);
+            border-bottom: 1px solid rgba(110, 215, 255, 0.1);
+            flex-shrink: 0;
+            z-index: 6;
+        }
+        .vm-title {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            color: #6ed7ff;
+            text-shadow: 0 0 8px rgba(110, 215, 255, 0.3);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .vm-close {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            border: none;
+            background: rgba(255, 255, 255, 0.05);
+            color: #94a3b8;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+        .vm-close:hover {
+            background: rgba(239, 68, 68, 0.15);
+            color: #ef4444;
+        }
+        .vm-video-container {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #000;
+            position: relative;
+            overflow: hidden;
+            min-height: 0;
+        }
+        .vm-video-container video {
+            max-width: 100%;
+            max-height: 100%;
+            display: block;
+            object-fit: contain;
+        }
+        .vm-placeholder {
+            position: absolute;
+            color: #475569;
+            font-size: 14px;
+            font-family: 'JetBrains Mono', monospace;
+            pointer-events: none;
+        }
+        .vm-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 22px;
+            background: rgba(10, 12, 18, 0.95);
+            border-top: 1px solid rgba(110, 215, 255, 0.15);
+            flex-shrink: 0;
+            z-index: 6;
+        }
+        .vm-play-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border: 1px solid rgba(110, 215, 255, 0.2);
+            background: rgba(110, 215, 255, 0.1);
+            color: #6ed7ff;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+        .vm-play-btn:hover {
+            background: rgba(110, 215, 255, 0.2);
+            box-shadow: 0 0 12px rgba(110, 215, 255, 0.25);
+        }
+        .vm-progress {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+        }
+        .vm-progress input[type="range"] {
+            flex: 1;
+            height: 4px;
+            -webkit-appearance: none;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            outline: none;
+            min-width: 0;
+        }
+        .vm-progress input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #6ed7ff;
+            box-shadow: 0 0 8px #6ed7ff;
+        }
+        .vm-time {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            color: #94a3b8;
+            min-width: 35px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+
+        .info-panel {
+            position: fixed;
+            top: 50%;
+            right: 20px;
+            transform: translateY(-50%);
+            width: 280px;
+            max-height: 80vh;
+            background: rgba(8, 9, 12, 0.72);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(110, 215, 255, 0.12);
+            border-radius: 16px;
+            padding: 18px;
+            z-index: 10;
+            box-shadow: 0 12px 48px rgba(0, 0, 0, 0.45);
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            overflow: hidden auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        .info-panel::-webkit-scrollbar {
+            width: 4px;
+        }
+        .info-panel::-webkit-scrollbar-thumb {
+            background: rgba(110, 215, 255, 0.15);
+            border-radius: 2px;
+        }
+        .info-empty {
+            text-align: center;
+            color: #475569;
+            font-size: 12px;
+            padding: 20px 0;
+        }
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+            font-size: 12px;
+            gap: 12px;
+        }
+        .info-label {
+            color: #64748b;
+            flex-shrink: 0;
+        }
+        .info-value {
+            color: #e2e8f0;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            text-align: right;
+            word-break: break-all;
+            min-width: 0;
+        }
+        .info-preview {
+            width: 100%;
+            height: 140px;
+            background: rgba(15, 18, 25, 0.8);
+            border-radius: 10px;
+            margin-bottom: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid rgba(110, 215, 255, 0.1);
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+        .info-preview img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            display: block;
+        }
+        .info-preview svg {
+            width: 48px;
+            height: 48px;
+            opacity: 0.3;
+            stroke: #6ed7ff;
+        }
+        .text-preview {
+            background: rgba(10, 12, 18, 0.95);
+            border: 1px solid rgba(110, 215, 255, 0.15);
+            border-radius: 10px;
+            padding: 14px;
+            margin-bottom: 12px;
+            max-height: 300px;
+            overflow: auto;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            line-height: 1.6;
+            color: #a5f3fc;
+            box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.5);
+            -webkit-overflow-scrolling: touch;
+        }
+        .text-preview pre {
+            margin: 0;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .text-preview::-webkit-scrollbar {
+            width: 5px;
+        }
+        .text-preview::-webkit-scrollbar-thumb {
+            background: rgba(110, 215, 255, 0.2);
+            border-radius: 3px;
+        }
+        .preview-hint {
+            font-size: 10px;
+            color: #475569;
+            margin-bottom: 8px;
+            font-family: 'JetBrains Mono', monospace;
+            letter-spacing: 0.5px;
+        }
+        .play-action-btn {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 14px;
+            background: rgba(110, 215, 255, 0.1);
+            color: #6ed7ff;
+            border: 1px solid rgba(110, 215, 255, 0.25);
+            border-radius: 10px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            cursor: pointer;
+            transition: all 0.25s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        .play-action-btn:hover {
+            background: rgba(110, 215, 255, 0.2);
+            box-shadow: 0 0 20px rgba(110, 215, 255, 0.15);
+            transform: translateY(-1px);
+        }
+
+        /* Info panel close button (mobile) */
+        .info-close-btn {
+            display: none;
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            border: none;
+            background: rgba(255, 255, 255, 0.05);
+            color: #94a3b8;
+            cursor: pointer;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            transition: all 0.2s;
+            margin-left: auto;
+        }
+        .info-close-btn:hover {
+            background: rgba(239, 68, 68, 0.15);
+            color: #ef4444;
+        }
+
+        .fab {
+            position: fixed;
+            bottom: 32px;
+            right: 32px;
+            width: 60px;
+            height: 60px;
+            border: none;
+            border-radius: 18px;
+            background: rgba(8, 9, 12, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(110, 215, 255, 0.25);
+            color: #6ed7ff;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45), 0 0 24px rgba(110, 215, 255, 0.18);
+            transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 20;
+        }
+        .fab:hover {
+            transform: scale(1.12) rotate(-6deg);
+            box-shadow: 0 10px 36px rgba(0, 0, 0, 0.55), 0 0 36px rgba(110, 215, 255, 0.3);
+            border-color: rgba(110, 215, 255, 0.45);
+        }
+        .fab svg {
+            width: 26px;
+            height: 26px;
+        }
+        .fab.hidden {
+            transform: scale(0);
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* ============================================================
+                   MOBILE RESPONSIVE STYLES
+                   ============================================================ */
+        @media (max-width: 768px) {
+            .file-manager {
+                top: 0;
+                left: 0;
+                transform: none;
+                width: 100%;
+                height: 100dvh;
+                height: 100vh;
+                border-radius: 0;
+                border: none;
+                box-shadow: none;
+            }
+            .file-manager.minimized {
+                transform: scale(0.08);
+                opacity: 0;
+                pointer-events: none;
+            }
+            .file-manager::before {
+                border-radius: 0;
+                padding: 0;
+                opacity: 0.4;
+            }
+            .fm-header {
+                padding: calc(12px + var(--safe-top)) 16px 12px;
+                min-height: 56px;
+            }
+            .fm-title {
+                font-size: 12px;
+                gap: 8px;
+                letter-spacing: 0.5px;
+            }
+            .fm-status {
+                padding: 2px 8px;
+                font-size: 9px;
+                margin-left: 8px;
+            }
+            .fm-icon {
+                width: 16px;
+                height: 16px;
+            }
+            .ctrl-btn {
+                width: 36px;
+                height: 36px;
+                border-radius: 12px;
+                font-size: 18px;
+            }
+            .mobile-menu-btn {
+                display: flex;
+                width: 36px;
+                height: 36px;
+                border-radius: 12px;
+            }
+            .fm-path {
+                padding: 8px 12px;
+                font-size: 11px;
+                min-height: 36px;
+                gap: 4px;
+            }
+            .crumb-back {
+                width: 28px;
+                height: 28px;
+                margin-right: 4px;
+            }
+            .fm-body {
+                flex-direction: column;
+            }
+            .fm-sidebar {
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 280px;
+                max-width: 80vw;
+                height: 100dvh;
+                height: 100vh;
+                padding: calc(16px + var(--safe-top)) 12px calc(16px + var(--safe-bottom));
+                transform: translateX(-105%);
+                border-right: 1px solid rgba(110, 215, 255, 0.15);
+                background: rgba(8, 9, 12, 0.92);
+                backdrop-filter: blur(28px);
+                -webkit-backdrop-filter: blur(28px);
+                z-index: 50;
+                box-shadow: 8px 0 40px rgba(0, 0, 0, 0.5);
+                transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            }
+            .fm-sidebar.open {
+                transform: translateX(0);
+            }
+            .sidebar-overlay {
+                display: block;
+                z-index: 40;
+            }
+            .sidebar-close-btn {
+                display: flex;
+            }
+            .nav-item {
+                padding: 12px 16px;
+                font-size: 14px;
+                border-radius: 14px;
+                min-height: 44px;
+            }
+            .nav-item svg {
+                width: 20px;
+                height: 20px;
+            }
+            .storage-info {
+                padding: 0 8px;
+            }
+            .storage-label {
+                font-size: 11px;
+            }
+            .storage-text {
+                font-size: 12px;
+            }
+            .fm-content {
+                flex: 1;
+                min-height: 0;
+                display: flex;
+                flex-direction: column;
+            }
+            .content-header {
+                padding: 8px 12px;
+                font-size: 9px;
+                letter-spacing: 1px;
+            }
+            .header-cell.date {
+                display: none;
+            }
+            .header-cell.type {
+                flex: 0.7;
+            }
+            .header-cell.size {
+                flex: 0.8;
+            }
+            .file-list {
+                flex: 1;
+                padding: 2px 0;
+            }
+            .file-row {
+                padding: 12px 14px;
+                margin: 2px 4px;
+                border-radius: 10px;
+                font-size: 14px;
+                min-height: 44px;
+            }
+            .file-cell.date {
+                display: none;
+            }
+            .file-cell.name {
+                flex: 2.8;
+                gap: 8px;
+            }
+            .file-cell.size {
+                flex: 0.8;
+                font-size: 11px;
+            }
+            .file-cell.type {
+                flex: 0.7;
+            }
+            .file-icon {
+                width: 22px;
+                height: 22px;
+            }
+            .type-badge {
+                font-size: 9px;
+                padding: 2px 6px;
+            }
+            .filter-bar {
+                padding: 6px 12px;
+                gap: 6px;
+                flex-wrap: wrap;
+                max-height: 0;
+                overflow: hidden;
+                padding-top: 0;
+                padding-bottom: 0;
+                border-bottom: none;
+                opacity: 0;
+                transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            }
+            .filter-bar.expanded {
+                max-height: 200px;
+                padding: 6px 12px;
+                border-bottom: 1px solid rgba(110, 215, 255, 0.06);
+                opacity: 1;
+            }
+            .filter-bar label {
+                font-size: 9px;
+            }
+            .filter-bar select,
+            .filter-bar input {
+                font-size: 12px;
+                padding: 6px 8px;
+                border-radius: 8px;
+            }
+            .filter-bar input[type="number"] {
+                width: 56px;
+            }
+            .filter-bar input[type="date"] {
+                width: 110px;
+            }
+            .filter-btn {
+                padding: 6px 14px;
+                font-size: 11px;
+                border-radius: 8px;
+                min-height: 36px;
+            }
+            .filter-toggle-btn {
+                display: flex;
+                min-height: 36px;
+                font-size: 11px;
+                padding: 6px 12px;
+            }
+            .fm-footer {
+                padding: 8px 14px calc(8px + var(--safe-bottom));
+                font-size: 10px;
+                gap: 8px;
+                min-height: 40px;
+                flex-wrap: wrap;
+            }
+            .fm-footer.player-open {
+                margin-bottom: 70px;
+            }
+            .footer-time {
+                font-size: 10px;
+            }
+            .audio-player {
+                height: 70px;
+                padding: 0 12px;
+                gap: 10px;
+                bottom: 0;
+            }
+            .ap-info {
+                width: 100px;
+                flex-shrink: 1;
+                min-width: 0;
+            }
+            .ap-title {
+                font-size: 11px;
+            }
+            .ap-sub {
+                font-size: 9px;
+            }
+            .ap-btn {
+                width: 44px;
+                height: 44px;
+                flex-shrink: 0;
+            }
+            .ap-btn svg {
+                width: 20px;
+                height: 20px;
+            }
+            .ap-controls {
+                gap: 2px;
+            }
+            .ap-progress {
+                gap: 4px;
+            }
+            .ap-progress input[type="range"] {
+                height: 5px;
+            }
+            .ap-progress input[type="range"]::-webkit-slider-thumb {
+                width: 16px;
+                height: 16px;
+            }
+            .ap-time {
+                font-size: 9px;
+                min-width: 28px;
+            }
+            .ap-viz-wrap {
+                height: 20px;
+            }
+            .ap-close {
+                width: 32px;
+                height: 32px;
+                border-radius: 10px;
+            }
+            .video-modal-overlay {
+                align-items: stretch;
+                justify-content: stretch;
+                padding: 0;
+            }
+            .video-modal {
+                width: 100%;
+                height: 100dvh;
+                height: 100vh;
+                border-radius: 0;
+                border: none;
+                box-shadow: none;
+            }
+            .video-modal::before {
+                border-radius: 0;
+                opacity: 0.4;
+            }
+            .vm-header {
+                padding: calc(10px + var(--safe-top)) 14px 10px;
+                min-height: 48px;
+            }
+            .vm-title {
+                font-size: 11px;
+            }
+            .vm-close {
+                width: 32px;
+                height: 32px;
+                border-radius: 10px;
+            }
+            .vm-controls {
+                padding: 10px 14px calc(10px + var(--safe-bottom));
+                gap: 8px;
+            }
+            .vm-play-btn {
+                width: 40px;
+                height: 40px;
+            }
+            .vm-progress input[type="range"] {
+                height: 5px;
+            }
+            .vm-progress input[type="range"]::-webkit-slider-thumb {
+                width: 16px;
+                height: 16px;
+            }
+            .vm-time {
+                font-size: 9px;
+                min-width: 28px;
+            }
+            .info-panel {
+                position: fixed;
+                top: auto;
+                bottom: 0;
+                left: 0;
+                right: 0;
+                transform: translateY(105%);
+                width: 100%;
+                max-height: 60dvh;
+                max-height: 60vh;
+                border-radius: 20px 20px 0 0;
+                border: 1px solid rgba(110, 215, 255, 0.2);
+                border-bottom: none;
+                padding: 16px 16px calc(16px + var(--safe-bottom));
+                z-index: 30;
+                box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.5);
+                transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            }
+            .info-panel.open {
+                transform: translateY(0);
+            }
+            .info-close-btn {
+                display: flex;
+            }
+            .info-preview {
+                height: 120px;
+                margin-bottom: 10px;
+            }
+            .play-action-btn {
+                padding: 14px;
+                font-size: 14px;
+                border-radius: 12px;
+                min-height: 48px;
+            }
+            .text-preview {
+                max-height: 200px;
+                font-size: 10px;
+                padding: 10px;
+            }
+            .info-row {
+                font-size: 13px;
+                padding: 10px 0;
+            }
+            .info-value {
+                font-size: 12px;
+            }
+            .fab {
+                bottom: calc(20px + var(--safe-bottom));
+                right: 20px;
+                width: 56px;
+                height: 56px;
+                border-radius: 16px;
+            }
+            .fab svg {
+                width: 24px;
+                height: 24px;
+            }
+            .fab.hidden {
+                transform: scale(0);
+            }
+            .fab:not(.hidden) {
+                animation: fab-bounce 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+            }
+            @keyframes fab-bounce {
+                0% {
+                    transform: scale(0);
+                }
+                60% {
+                    transform: scale(1.15);
+                }
+                100% {
+                    transform: scale(1);
+                }
+            }
+        }
+
+        /* Extra small screens */
+        @media (max-width: 400px) {
+            .fm-title span {
+                font-size: 11px;
+            }
+            .fm-status {
+                display: none;
+            }
+            .file-row {
+                padding: 10px 10px;
+                font-size: 13px;
+                margin: 1px 2px;
+            }
+            .file-cell.type {
+                display: none;
+            }
+            .header-cell.type {
+                display: none;
+            }
+            .file-cell.name {
+                flex: 3;
+            }
+            .file-cell.size {
+                flex: 1;
+            }
+            .ap-info {
+                width: 70px;
+            }
+            .ap-title {
+                font-size: 10px;
+            }
+            .filter-bar input[type="date"] {
+                width: 95px;
+            }
+            .filter-bar input[type="number"] {
+                width: 48px;
+            }
+            .nav-item {
+                font-size: 13px;
+                padding: 10px 12px;
+                min-height: 40px;
+            }
+            .nav-item svg {
+                width: 18px;
+                height: 18px;
+            }
+        }
+
+        /* Landscape mobile */
+        @media (max-width: 768px) and (orientation: landscape) {
+            .fm-header {
+                padding: 8px 12px;
+                min-height: 44px;
+            }
+            .fm-path {
+                padding: 4px 10px;
+                min-height: 28px;
+                font-size: 10px;
+            }
+            .file-row {
+                padding: 8px 12px;
+                min-height: 36px;
+                font-size: 12px;
+            }
+            .content-header {
+                padding: 4px 12px;
+                font-size: 8px;
+            }
+            .fm-footer {
+                padding: 4px 12px;
+                min-height: 28px;
+                font-size: 9px;
+            }
+            .audio-player {
+                height: 56px;
+                padding: 0 10px;
+                gap: 6px;
+            }
+            .ap-info {
+                width: 120px;
+            }
+            .ap-btn {
+                width: 36px;
+                height: 36px;
+            }
+            .ap-viz-wrap {
+                height: 16px;
+            }
+            .fm-footer.player-open {
+                margin-bottom: 56px;
+            }
+            .info-panel {
+                max-height: 75dvh;
+                max-height: 75vh;
+            }
+            .vm-controls {
+                padding: 6px 12px;
+            }
+            .vm-play-btn {
+                width: 32px;
+                height: 32px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="bgCanvas"></canvas>
+
+    <!-- Sidebar overlay (mobile) -->
+    <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
+
+    <div class="file-manager" id="fileManager">
+        <div class="fm-header">
+            <button class="mobile-menu-btn ripple-container" id="mobileMenuBtn" onclick="addRipple(event);toggleSidebar()" aria-label="菜单">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+            </button>
+            <div class="fm-title">
+                <svg class="fm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                <span>FILE_SYSTEM</span>
+                <div class="fm-status"><span class="status-dot"></span><span class="status-text">ONLINE</span></div>
+            </div>
+            <div class="fm-controls">
+                <button class="ctrl-btn ripple-container" onclick="addRipple(event);minimizeFM()">−</button>
+                <button class="ctrl-btn close ripple-container" onclick="addRipple(event);toggleFM()">×</button>
+            </div>
+        </div>
+
+        <div class="fm-path" id="fmPath">
+            <div class="crumb-back disabled" id="backBtn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></div>
+            <span class="crumb crumb-current" id="pathRoot">/wwwroot</span>
+        </div>
+
+        <div class="fm-body">
+            <div class="fm-sidebar" id="fmSidebar">
+                <button class="sidebar-close-btn" onclick="closeSidebar()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    CLOSE MENU
+                </button>
+                <div class="nav-item scan-btn ripple-container" onclick="addRipple(event);scanDirectory();closeSidebar()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    <span>SCAN LOCAL</span>
+                </div>
+                <div class="sidebar-divider"></div>
+                <div class="nav-item active" data-path="pic" onclick="switchTab('pic');closeSidebar()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                    <span>/pic</span><div class="nav-glow"></div>
+                </div>
+                <div class="nav-item" data-path="audios" onclick="switchTab('audios');closeSidebar()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                    <span>/audios</span><div class="nav-glow"></div>
+                </div>
+                <div class="nav-item" data-path="videos" onclick="switchTab('videos');closeSidebar()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                    <span>/videos</span><div class="nav-glow"></div>
+                </div>
+                <div class="nav-item" data-path="files" onclick="switchTab('files');closeSidebar()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                    <span>/files</span><div class="nav-glow"></div>
+                </div>
+                <div class="sidebar-divider"></div>
+                <div class="storage-info">
+                    <div class="storage-label">STORAGE</div>
+                    <div class="storage-bar"><div class="storage-fill" style="width:67%"></div></div>
+                    <div class="storage-text">67.3 / 100 GB</div>
+                </div>
+            </div>
+
+            <div class="fm-content">
+                <div class="content-header">
+                    <div class="header-cell name">NAME</div>
+                    <div class="header-cell size">SIZE</div>
+                    <div class="header-cell date">MODIFIED</div>
+                    <div class="header-cell type">TYPE</div>
+                </div>
+                <div class="filter-bar" id="filterBar">
+                    <button class="filter-toggle-btn" onclick="toggleFilterBar()" id="filterToggleBtn">⚙ FILTER</button>
+                    <span class="filter-controls" id="filterControls" style="display:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                        <label>TYPE</label>
+                        <select id="filterType">
+                            <option value="all">All</option>
+                            <option value="image">Image</option>
+                            <option value="audio">Audio</option>
+                            <option value="video">Video</option>
+                            <option value="doc">Doc</option>
+                            <option value="code">Code</option>
+                            <option value="zip">Zip</option>
+                        </select>
+                        <label>SIZE (MB)</label>
+                        <input type="number" id="filterSizeMin" placeholder="Min" min="0" step="0.1">
+                        <input type="number" id="filterSizeMax" placeholder="Max" min="0" step="0.1">
+                        <label>DATE</label>
+                        <input type="date" id="filterDateStart">
+                        <input type="date" id="filterDateEnd">
+                        <button class="filter-btn" onclick="applyFilter()">APPLY</button>
+                        <button class="filter-btn clear" onclick="clearFilter()">CLEAR</button>
+                    </span>
+                </div>
+                <div class="file-list" id="fileList"></div>
+            </div>
+        </div>
+
+        <div class="fm-footer" id="fmFooter">
+            <span id="fileCount">0 items</span>
+            <span class="footer-sep">|</span>
+            <span id="selectedCount">0 selected</span>
+            <span class="footer-sep">|</span>
+            <span class="footer-time" id="footerTime">00:00:00</span>
+        </div>
+
+        <div class="audio-player" id="audioPlayer">
+            <div class="ap-info"><div class="ap-title" id="apTitle">No audio</div><div class="ap-sub" id="apSub">Stopped</div></div>
+            <button class="ap-btn" id="apPlayBtn" onclick="togglePlay()">
+                <svg id="apIconPlay" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                <svg id="apIconPause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+            </button>
+            <div class="ap-controls">
+                <div class="ap-progress">
+                    <span class="ap-time" id="apCurrentTime">0:00</span>
+                    <input type="range" id="apSeekBar" value="0" min="0" max="100" step="0.1">
+                    <span class="ap-time" id="apDuration">0:00</span>
+                </div>
+                <div class="ap-viz-wrap"><canvas id="apViz" width="500" height="30"></canvas></div>
+            </div>
+            <button class="ap-close" onclick="closeAudioPlayer()">×</button>
+        </div>
+    </div>
+
+    <button class="fab hidden" id="fab" onclick="toggleFM()" aria-label="打开文件管理器">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+    </button>
+
+    <!-- Video Modal -->
+    <div class="video-modal-overlay" id="videoModalOverlay">
+        <div class="video-modal">
+            <div class="vm-header">
+                <span class="vm-title" id="vmTitle">VIDEO PLAYER</span>
+                <button class="vm-close" onclick="closeVideoPlayer()">×</button>
+            </div>
+            <div class="vm-video-container">
+                <video id="vmVideo" controlsList="nodownload" disablePictureInPicture playsinline></video>
+                <div class="vm-placeholder" id="vmPlaceholder">No video loaded</div>
+            </div>
+            <div class="vm-controls">
+                <button class="vm-play-btn" id="vmPlayBtn" onclick="toggleVideoPlay()">
+                    <svg id="vmIconPlay" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                    <svg id="vmIconPause" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                </button>
+                <div class="vm-progress">
+                    <span class="vm-time" id="vmCurrentTime">0:00</span>
+                    <input type="range" id="vmSeekBar" value="0" min="0" max="100" step="0.1">
+                    <span class="vm-time" id="vmDuration">0:00</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="info-panel" id="infoPanel">
+        <div style="display:flex;align-items:center;margin-bottom:8px;">
+            <button class="info-close-btn" onclick="closeInfoPanel()" aria-label="关闭详情">×</button>
+        </div>
+        <div class="info-content" id="infoContent">
+            <div class="info-empty">Select a file to view details</div>
+        </div>
+    </div>
+
+    <script>
+        /* ============================================================
+           Phigros File Manager — Final Build + Mobile Support
+           Background: Gemini | UI & Audio: Kimi | Video & Mobile: DeepSeek
+           ============================================================ */
+
+        const fileData = {
+            pic: [
+                { name: 'bg_arcaea.jpg', size: '2.4 MB', date: '2026-07-24 14:32', type: 'image', ext: 'JPG',
+                    bytes: 2.4e6, dateObj: new Date('2026-07-24T14:32') },
+                { name: 'chart_preview.png', size: '856 KB', date: '2026-07-23 09:15', type: 'image', ext: 'PNG',
+                    bytes: 856e3, dateObj: new Date('2026-07-23T09:15') },
+                { name: 'jacket_art_01.webp', size: '1.2 MB', date: '2026-07-22 18:40', type: 'image', ext: 'WEBP',
+                    bytes: 1.2e6, dateObj: new Date('2026-07-22T18:40') },
+                { name: 'particle_sprite.svg', size: '12 KB', date: '2026-07-21 11:20', type: 'image', ext: 'SVG',
+                    bytes: 12e3, dateObj: new Date('2026-07-21T11:20') }
+            ],
+            audios: [
+                { name: 'track_01_master.flac', size: '34 MB', date: '2026-07-24 12:00', type: 'audio', ext: 'FLAC',
+                    bytes: 34e6, dateObj: new Date('2026-07-24T12:00') },
+                { name: 'bgm_menu_loop.ogg', size: '4.2 MB', date: '2026-07-23 15:30', type: 'audio', ext: 'OGG',
+                    bytes: 4.2e6, dateObj: new Date('2026-07-23T15:30') }
+            ],
+            videos: [
+                { name: 'trailer_4k.mp4', size: '128 MB', date: '2026-07-23 20:00', type: 'video', ext: 'MP4',
+                    bytes: 128e6, dateObj: new Date('2026-07-23T20:00') },
+                { name: 'gameplay_clip.mp4', size: '56 MB', date: '2026-07-22 14:30', type: 'video', ext: 'MP4',
+                    bytes: 56e6, dateObj: new Date('2026-07-22T14:30') }
+            ],
+            files: [
+                { name: 'chart_data_01.json', size: '45 KB', date: '2026-07-24 16:20', type: 'code', ext: 'JSON',
+                    bytes: 45e3, dateObj: new Date('2026-07-24T16:20') },
+                { name: 'readme.md', size: '3 KB', date: '2026-07-22 09:00', type: 'doc', ext: 'MD',
+                bytes: 3e3, dateObj: new Date('2026-07-22T09:00') }
+            ]
+        };
+
+        const typeIcons = {
+            image: '<svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="#6ed7ff" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>',
+            audio: '<svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+            video: '<svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>',
+            doc: '<svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>',
+            code: '<svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="#fb923c" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
+            zip: '<svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+            folder: '<svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="#6ed7ff" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'
+        };
+
+        let currentTab = 'pic',
+            selectedFile = null,
+            fmLock = false;
+        let fsState = { mode: 'mock', dirStack: [], currentHandle: null, entries: [], hasLocalTab: false };
+        let audioCtx = null,
+            currentAudioEl = null,
+            analyser = null,
+            vizAnimId = null,
+            audioSourceNode = null;
+        let progressInterval = null;
+        let currentVideoFile = null,
+            videoEl = null;
+        let isMobile = window.matchMedia('(max-width: 768px)').matches;
+
+        // Detect mobile on resize
+        window.matchMedia('(max-width: 768px)').addEventListener('change', (e) => {
+            isMobile = e.matches;
+            if (!isMobile) {
+                closeSidebar();
+                closeInfoPanel();
+            }
+        });
+
+        document.getElementById('fab').classList.add('hidden');
+
+        // === Utility functions ===
+        function formatSize(b) { if (b < 1024) return b + ' B'; if (b < 1e6) return (b / 1024).toFixed(1) + ' KB'; if (b <
+                1e9) return (b / 1e6).toFixed(1) + ' MB'; return (b / 1e9).toFixed(1) + ' GB' }
+
+        function isTextFile(ext) { const t = ['TXT', 'JSON', 'GLSL', 'JS', 'HTML', 'CSS', 'XML', 'CSV', 'MD', 'YAML', 'YML',
+                'SH', 'C', 'CPP', 'H', 'HPP', 'PY', 'JAVA', 'GO', 'RS', 'TS', 'JSX', 'TSX', 'VUE', 'SQL', 'LOG', 'INI',
+                'CONF', 'BAT', 'PS1', 'CMAKE', 'DOCKERFILE', 'VERT', 'FRAG', 'TESC', 'TESE', 'GEOM', 'COMP'
+            ]; return t.includes(ext) }
+
+        function getFileType(ext) { ext = ext.toUpperCase(); if (['JPG', 'JPEG', 'PNG', 'GIF', 'WEBP', 'SVG', 'BMP', 'ICO',
+                'AVIF'
+            ].includes(ext)) return 'image'; if (['MP3', 'FLAC', 'WAV', 'OGG', 'M4A', 'AAC', 'WMA', 'OPUS'].includes(
+            ext)) return 'audio'; if (['MP4', 'WEBM', 'OGV', 'AVI', 'MOV', 'MKV', 'WMV'].includes(ext)) return 'video'; if ([
+                'ZIP', 'RAR', '7Z', 'TAR', 'GZ', 'BZ2', 'XZ', 'LZ4'
+            ].includes(ext)) return 'zip'; if (isTextFile(ext)) return 'code'; return 'doc' }
+
+        function addRipple(e) { const btn = e.currentTarget; const circle = document.createElement('span'); const d = Math
+                .max(btn.clientWidth, btn.clientHeight); const rect = btn.getBoundingClientRect(); circle.style.width =
+                circle.style.height = d + 'px'; circle.style.left = (e.clientX - rect.left - d / 2) + 'px'; circle.style
+                .top = (e.clientY - rect.top - d / 2) + 'px'; circle.classList.add('ripple'); btn.appendChild(circle);
+            setTimeout(() => circle.remove(), 600) }
+
+        // === Sidebar (mobile) ===
+        function toggleSidebar() {
+            const sidebar = document.getElementById('fmSidebar');
+            const overlay = document.getElementById('sidebarOverlay');
+            sidebar.classList.toggle('open');
+            overlay.classList.toggle('active');
+        }
+
+        function closeSidebar() {
+            const sidebar = document.getElementById('fmSidebar');
+            const overlay = document.getElementById('sidebarOverlay');
+            sidebar.classList.remove('open');
+            overlay.classList.remove('active');
+        }
+
+        // === Info panel (mobile) ===
+        function openInfoPanel() {
+            if (isMobile) {
+                document.getElementById('infoPanel').classList.add('open');
+            }
+        }
+
+        function closeInfoPanel() {
+            document.getElementById('infoPanel').classList.remove('open');
+        }
+
+        // === Filter bar (mobile) ===
+        function toggleFilterBar() {
+            const bar = document.getElementById('filterBar');
+            const controls = document.getElementById('filterControls');
+            bar.classList.toggle('expanded');
+            if (bar.classList.contains('expanded')) {
+                controls.style.display = 'flex';
+            } else {
+                setTimeout(() => { if (!bar.classList.contains('expanded')) controls.style.display = 'none'; }, 300);
+            }
+        }
+
+        // Initialize filter controls visibility
+        function initFilterBar() {
+            const controls = document.getElementById('filterControls');
+            if (isMobile) {
+                controls.style.display = 'none';
+            } else {
+                controls.style.display = 'flex';
+                document.getElementById('filterBar').classList.add('expanded');
+            }
+        }
+        initFilterBar();
+
+        // === File System Access ===
+        async function scanDirectory() {
+            if (!window.showDirectoryPicker) { alert('浏览器不支持本地目录扫描。请使用 Chrome 89+ / Edge 89+'); return }
+            try {
+                const dirHandle = await window.showDirectoryPicker();
+                fsState.mode = 'local';
+                fsState.currentHandle = dirHandle;
+                fsState.dirStack = [{ name: 'local', handle: dirHandle }];
+                if (!fsState.hasLocalTab) {
+                    const sidebar = document.querySelector('.fm-sidebar');
+                    const divider = sidebar.querySelector('.sidebar-divider');
+                    const nav = document.createElement('div');
+                    nav.className = 'nav-item';
+                    nav.dataset.path = 'local';
+                    nav.innerHTML =
+                        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span>/local</span><div class="nav-glow"></div>';
+                    nav.onclick = () => { switchTab('local');
+                        closeSidebar(); };
+                    sidebar.insertBefore(nav, divider);
+                    fsState.hasLocalTab = true;
+                }
+                await loadDirectory(dirHandle);
+                switchTab('local');
+            } catch (err) { if (err.name !== 'AbortError') console.error(err) }
+        }
+
+        async function loadDirectory(dirHandle) {
+            const entries = [];
+            for await (const entry of dirHandle.values()) {
+                if (entry.kind === 'directory') { entries.push({ kind: 'directory', name: entry.name, handle: entry }) } else {
+                    try {
+                        const file = await entry.getFile();
+                        const ext = entry.name.split('.').pop().toUpperCase();
+                        const t = getFileType(ext);
+                        entries.push({ kind: 'file', name: entry.name, handle: entry, size: formatSize(file.size),
+                            rawSize: file.size,
+                            date: new Date(file.lastModified).toLocaleString('zh-CN', { hour12: false }),
+                            type: t, ext: ext,
+                            isText: isTextFile(ext), bytes: file.size, dateObj: new Date(file.lastModified) });
+                    } catch (e) {}
+                }
+            }
+            entries.sort((a, b) => (a.kind !== b.kind) ? (a.kind === 'directory' ? -1 : 1) : a.name.localeCompare(b.name));
+            fsState.entries = entries;
+        }
+
+        async function enterFolder(folderHandle, folderName) {
+            fsState.dirStack.push({ name: folderName, handle: folderHandle });
+            fsState.currentHandle = folderHandle;
+            await loadDirectory(folderHandle);
+            renderLocalDirectory();
+            renderBreadcrumbs();
+        }
+        async function goUp() {
+            if (fsState.mode !== 'local' || fsState.dirStack.length <= 1) return;
+            fsState.dirStack.pop();
+            const parent = fsState.dirStack[fsState.dirStack.length - 1];
+            fsState.currentHandle = parent.handle;
+            await loadDirectory(parent.handle);
+            renderLocalDirectory();
+            renderBreadcrumbs();
+        }
+
+        function jumpBreadcrumb(index) {
+            if (index >= fsState.dirStack.length - 1) return;
+            while (fsState.dirStack.length > index + 1) fsState.dirStack.pop();
+            const target = fsState.dirStack[fsState.dirStack.length - 1];
+            fsState.currentHandle = target.handle;
+            loadDirectory(target.handle).then(() => { renderLocalDirectory();
+                renderBreadcrumbs() });
+        }
+
+        function renderBreadcrumbs() {
+            const container = document.getElementById('fmPath');
+            if (fsState.mode !== 'local') {
+                container.innerHTML =
+                    '<div class="crumb-back disabled">...</div><span class="crumb crumb-current">/wwwroot</span>';
+                return;
+            }
+            let html = '<div class="crumb-back ' + (fsState.dirStack.length <= 1 ? 'disabled' : '') +
+                '" onclick="goUp()">...</div>';
+            fsState.dirStack.forEach((crumb, idx) => {
+                const isLast = idx === fsState.dirStack.length - 1;
+                if (idx > 0) html += '<span class="crumb-sep">›</span>';
+                if (isLast) html += '<span class="crumb crumb-current">' + crumb.name + '</span>';
+                else html += '<span class="crumb clickable" onclick="jumpBreadcrumb(' + idx + ')">' + crumb.name +
+                    '</span>';
+            });
+            container.innerHTML = html;
+        }
+
+        function switchTab(tab) {
+            currentTab = tab;
+            document.querySelectorAll('.nav-item[data-path]').forEach(el => el.classList.toggle('active', el.dataset.path ===
+                tab));
+            selectedFile = null;
+            document.getElementById('selectedCount').textContent = '0 selected';
+            document.getElementById('infoContent').innerHTML =
+            '<div class="info-empty">Select a file to view details</div>';
+            closeInfoPanel();
+            clearFilterInputs();
+            if (isMobile) initFilterBar();
+            if (tab === 'local') {
+                fsState.mode = 'local';
+                if (fsState.entries.length === 0 && fsState.currentHandle) { loadDirectory(fsState.currentHandle).then(
+                    renderLocalDirectory) } else renderLocalDirectory();
+                renderBreadcrumbs();
+            } else {
+                fsState.mode = 'mock';
+                renderBreadcrumbs();
+                renderFiles();
+            }
+        }
+
+        // === Filter functions ===
+        function getCurrentFiles() { return fsState.mode === 'local' ? fsState.entries : fileData[currentTab] || []; }
+
+        function applyFilter() {
+            let files = getCurrentFiles();
+            const typeFilter = document.getElementById('filterType').value;
+            const sizeMin = (parseFloat(document.getElementById('filterSizeMin').value) || 0) * 1e6;
+            const sizeMax = (parseFloat(document.getElementById('filterSizeMax').value) || Infinity) * 1e6;
+            const dateStart = document.getElementById('filterDateStart').value ? new Date(document.getElementById(
+                'filterDateStart').value) : null;
+            const dateEnd = document.getElementById('filterDateEnd').value ? new Date(document.getElementById(
+                'filterDateEnd').value + 'T23:59:59') : null;
+
+            const filtered = files.filter(f => {
+                if (f.kind === 'directory') return false;
+                if (typeFilter !== 'all' && f.type !== typeFilter) return false;
+                const bytes = f.bytes || 0;
+                if (bytes < sizeMin || bytes > sizeMax) return false;
+                if (dateStart && f.dateObj < dateStart) return false;
+                if (dateEnd && f.dateObj > dateEnd) return false;
+                return true;
+            });
+            renderFileList(filtered);
+            if (isMobile) toggleFilterBar();
+        }
+
+        function clearFilter() {
+            clearFilterInputs();
+            if (fsState.mode === 'local') renderLocalDirectory();
+            else renderFiles();
+            if (isMobile) toggleFilterBar();
+        }
+
+        function clearFilterInputs() {
+            document.getElementById('filterType').value = 'all';
+            document.getElementById('filterSizeMin').value = '';
+            document.getElementById('filterSizeMax').value = '';
+            document.getElementById('filterDateStart').value = '';
+            document.getElementById('filterDateEnd').value = '';
+        }
+
+        function renderFiles() { renderFileList(fileData[currentTab] || []); }
+
+        function renderFileList(files) {
+            const list = document.getElementById('fileList');
+            list.innerHTML = '';
+            if (!files.length) { list.innerHTML =
+                    '<div class="file-row" style="justify-content:center;color:#475569;opacity:1;transform:none;">No items</div>';
+                document.getElementById('fileCount').textContent = '0 items'; return; }
+            files.forEach((file, idx) => {
+                const row = document.createElement('div');
+                row.className = 'file-row ripple-container';
+                row.style.animationDelay = (idx * 0.03) + 's';
+                row.innerHTML = `<div class="file-cell name">${typeIcons[file.type]||typeIcons.doc}<span>${file.name}</span></div>
+              <div class="file-cell size">${file.size}</div><div class="file-cell date">${file.date}</div>
+              <div class="file-cell type"><span class="type-badge type-${file.type}">${file.ext}</span></div>`;
+                row.onclick = (e) => { addRipple(e);
+                    selectFile(file, row) };
+                list.appendChild(row);
+            });
+            document.getElementById('fileCount').textContent = files.length + ' items';
+        }
+
+        function renderLocalDirectory() {
+            const list = document.getElementById('fileList');
+            list.innerHTML = '';
+            if (!fsState.entries.length) { list.innerHTML =
+                    '<div class="file-row" style="justify-content:center;color:#475569;opacity:1;transform:none;">Empty directory</div>';
+                document.getElementById('fileCount').textContent = '0 items'; return; }
+            fsState.entries.forEach((entry, idx) => {
+                const row = document.createElement('div');
+                row.className = 'file-row ripple-container' + (entry.kind === 'directory' ? ' folder-row' : '');
+                row.style.animationDelay = (idx * 0.025) + 's';
+                if (entry.kind === 'directory') {
+                    row.innerHTML =
+                        `<div class="file-cell name">${typeIcons.folder}<span>${entry.name}</span></div><div class="file-cell size">—</div><div class="file-cell date">—</div><div class="file-cell type"><span class="type-badge type-folder">DIR</span></div>`;
+                    row.ondblclick = () => enterFolder(entry.handle, entry.name);
+                    row.ontouchend = (e) => {
+                        if (row.dataset.tapTime && Date.now() - row.dataset.tapTime < 350) {
+                            enterFolder(entry.handle, entry.name);
+                            row.dataset.tapTime = '';
+                        } else {
+                            row.dataset.tapTime = Date.now();
+                            setTimeout(() => { if (row.dataset.tapTime && Date.now() - row.dataset.tapTime >=
+                                    350) row.dataset.tapTime = ''; }, 400);
+                        }
+                    };
+                } else {
+                    row.innerHTML =
+                        `<div class="file-cell name">${typeIcons[entry.type]||typeIcons.doc}<span>${entry.name}</span></div><div class="file-cell size">${entry.size}</div><div class="file-cell date">${entry.date}</div><div class="file-cell type"><span class="type-badge type-${entry.type}">${entry.ext}</span></div>`;
+                    row.onclick = (e) => { addRipple(e);
+                        selectLocalFile(entry, row) };
+                }
+                list.appendChild(row);
+            });
+            document.getElementById('fileCount').textContent = fsState.entries.length + ' items';
+        }
+
+        function selectFile(file, rowEl) {
+            document.querySelectorAll('.file-row').forEach(r => r.classList.remove('selected'));
+            rowEl.classList.add('selected');
+            selectedFile = file;
+            document.getElementById('selectedCount').textContent = '1 selected';
+            showProperties(file, '/wwwroot/' + currentTab);
+            if (isMobile) openInfoPanel();
+        }
+
+        async function selectLocalFile(file, rowEl) {
+            document.querySelectorAll('.file-row').forEach(r => r.classList.remove('selected'));
+            rowEl.classList.add('selected');
+            selectedFile = file;
+            document.getElementById('selectedCount').textContent = '1 selected';
+            if (file.type === 'image') {
+                try {
+                    const f = await file.handle.getFile();
+                    const reader = new FileReader();
+                    reader.onload = (e) => { document.getElementById('infoContent').innerHTML =
+                            `<div class="info-preview"><img src="${e.target.result}" alt="${file.name}"></div><div class="info-row"><span class="info-label">Name</span><span class="info-value">${file.name}</span></div><div class="info-row"><span class="info-label">Size</span><span class="info-value">${file.size}</span></div><div class="info-row"><span class="info-label">Type</span><span class="info-value">${file.ext}</span></div><div class="info-row"><span class="info-label">Path</span><span class="info-value">/local</span></div>`;
+                        if (isMobile) openInfoPanel(); };
+                    reader.readAsDataURL(f);
+                } catch (err) { showProperties(file, '/local'); if (isMobile) openInfoPanel(); }
+            } else if (file.isText) {
+                try {
+                    const f = await file.handle.getFile();
+                    if (f.size > 2e6) { showProperties(file, '/local', true); if (isMobile) openInfoPanel(); return }
+                    const text = await f.text();
+                    let display = text.length > 10000 ? text.substring(0, 10000) + '\n\n...' : text;
+                    const esc = display.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    document.getElementById('infoContent').innerHTML =
+                        `<div class="preview-hint">TEXT PREVIEW</div><div class="text-preview"><pre><code>${esc}</code></pre></div><div class="info-row"><span class="info-label">Size</span><span class="info-value">${file.size}</span></div><div class="info-row"><span class="info-label">Type</span><span class="info-value">${file.ext}</span></div><div class="info-row"><span class="info-label">Path</span><span class="info-value">/local</span></div>`;
+                    if (isMobile) openInfoPanel();
+                } catch (err) { showProperties(file, '/local'); if (isMobile) openInfoPanel(); }
+            } else if (file.type === 'audio') {
+                document.getElementById('infoContent').innerHTML =
+                    `<div class="info-preview">${typeIcons.audio}</div>
+              <button class="play-action-btn" onclick="playAudioFile(selectedFile)">▶ PLAY AUDIO</button>
+              <div class="info-row"><span class="info-label">Name</span><span class="info-value">${file.name}</span></div>
+              <div class="info-row"><span class="info-label">Size</span><span class="info-value">${file.size}</span></div>
+              <div class="info-row"><span class="info-label">Type</span><span class="info-value">${file.ext}</span></div>
+              <div class="info-row"><span class="info-label">Path</span><span class="info-value">/local</span></div>`;
+                if (isMobile) openInfoPanel();
+            } else if (file.type === 'video') {
+                document.getElementById('infoContent').innerHTML =
+                    `<div class="info-preview">${typeIcons.video}</div>
+              <button class="play-action-btn" onclick="playVideoFile(selectedFile)">▶ PLAY MEDIA</button>
+              <div class="info-row"><span class="info-label">Name</span><span class="info-value">${file.name}</span></div>
+              <div class="info-row"><span class="info-label">Size</span><span class="info-value">${file.size}</span></div>
+              <div class="info-row"><span class="info-label">Type</span><span class="info-value">${file.ext}</span></div>
+              <div class="info-row"><span class="info-label">Path</span><span class="info-value">/local</span></div>`;
+                if (isMobile) openInfoPanel();
+            } else { showProperties(file, '/local'); if (isMobile) openInfoPanel(); }
+        }
+
+        function showProperties(file, path, truncated) {
+            document.getElementById('infoContent').innerHTML = `
+            <div class="info-preview">${typeIcons[file.type]||typeIcons.doc}</div>
+            ${truncated?'<div class="preview-hint" style="color:#fb923c;">File too large for preview</div>':''}
+            <div class="info-row"><span class="info-label">Name</span><span class="info-value">${file.name}</span></div>
+            <div class="info-row"><span class="info-label">Size</span><span class="info-value">${file.size}</span></div>
+            <div class="info-row"><span class="info-label">Type</span><span class="info-value">${file.ext}</span></div>
+            <div class="info-row"><span class="info-label">Modified</span><span class="info-value">${file.date.split(' ')[0]}</span></div>
+            <div class="info-row"><span class="info-label">Path</span><span class="info-value">${path}</span></div>`;
+            if (isMobile) openInfoPanel();
+        }
+
+        // ===== Video Player =====
+        function openVideoModal() { document.getElementById('videoModalOverlay').classList.add('active'); }
+
+        function closeVideoPlayer() {
+            document.getElementById('videoModalOverlay').classList.remove('active');
+            if (videoEl) { videoEl.pause();
+                videoEl.src = '';
+                videoEl = null; }
+        }
+
+        function toggleVideoPlay() {
+            if (!videoEl) return;
+            if (videoEl.paused) { videoEl.play();
+                document.getElementById('vmIconPlay').style.display = 'none';
+                document.getElementById('vmIconPause').style.display = 'block'; } else { videoEl.pause();
+                document.getElementById('vmIconPlay').style.display = 'block';
+                document.getElementById('vmIconPause').style.display = 'none'; }
+        }
+
+        function updateVideoUI() {
+            if (!videoEl || !videoEl.duration) return;
+            const seek = document.getElementById('vmSeekBar'),
+                cur = document.getElementById('vmCurrentTime'),
+                dur = document.getElementById('vmDuration');
+            const pct = (videoEl.currentTime / videoEl.duration) * 100;
+            seek.value = pct;
+            cur.textContent = formatTime(videoEl.currentTime);
+            dur.textContent = formatTime(videoEl.duration);
+        }
+
+        function formatTime(sec) { if (isNaN(sec)) return '0:00'; const m = Math.floor(sec / 60),
+                s = Math.floor(sec % 60); return m + ':' + s.toString().padStart(2, '0') }
+
+        async function playVideoFile(file) {
+            if (!file) return;
+            closeAudioPlayer();
+            closeInfoPanel();
+            const overlay = document.getElementById('videoModalOverlay'),
+                video = document.getElementById('vmVideo');
+            document.getElementById('vmTitle').textContent = file.name;
+            document.getElementById('vmIconPlay').style.display = 'block';
+            document.getElementById('vmIconPause').style.display = 'none';
+            document.getElementById('vmSeekBar').value = 0;
+            document.getElementById('vmCurrentTime').textContent = '0:00';
+            document.getElementById('vmDuration').textContent = '0:00';
+            document.getElementById('vmPlaceholder').style.display = 'block';
+            video.style.display = 'none';
+
+            if (file.handle) {
+                try {
+                    const f = await file.handle.getFile();
+                    video.src = URL.createObjectURL(f);
+                    video.style.display = 'block';
+                    document.getElementById('vmPlaceholder').style.display = 'none';
+                } catch (e) { alert('无法加载视频: ' + e.message); return; }
+            } else {
+                document.getElementById('vmPlaceholder').textContent = '演示视频不可播放';
+                document.getElementById('vmPlaceholder').style.display = 'block';
+                video.style.display = 'none';
+            }
+            videoEl = video;
+            video.onloadedmetadata = () => { document.getElementById('vmDuration').textContent = formatTime(video
+                    .duration); };
+            video.ontimeupdate = updateVideoUI;
+            video.onended = () => { document.getElementById('vmIconPlay').style.display = 'block';
+                document.getElementById('vmIconPause').style.display = 'none'; };
+            document.getElementById('vmSeekBar').oninput = function(e) {
+                if (videoEl && videoEl.duration) {
+                    const wasPlaying = !videoEl.paused;
+                    videoEl.pause();
+                    videoEl.currentTime = (e.target.value / 100) * videoEl.duration;
+                    updateVideoUI();
+                    if (wasPlaying) videoEl.play();
+                }
+            };
+            openVideoModal();
+        }
+
+        // ===== Audio Player =====
+        function setupSeekBar() {
+            const seek = document.getElementById('apSeekBar');
+            seek.addEventListener('input', () => {
+                if (currentAudioEl && currentAudioEl.duration) {
+                    const wasPlaying = !currentAudioEl.paused;
+                    currentAudioEl.pause();
+                    currentAudioEl.currentTime = (seek.value / 100) * currentAudioEl.duration;
+                    updateProgressUI();
+                    if (wasPlaying) currentAudioEl.play();
+                }
+            });
+        }
+        setupSeekBar();
+
+        async function playAudioFile(file) {
+            if (!file || !file.handle) return;
+            try {
+                if (currentAudioEl) { currentAudioEl.pause();
+                    currentAudioEl.src = ''; }
+                if (audioSourceNode) { try { audioSourceNode.disconnect(); } catch (e) {} audioSourceNode = null; }
+                if (vizAnimId) { cancelAnimationFrame(vizAnimId);
+                    vizAnimId = null; }
+                stopProgressInterval();
+                closeInfoPanel();
+                const f = await file.handle.getFile();
+                currentAudioEl = new Audio(URL.createObjectURL(f));
+                const ap = document.getElementById('audioPlayer'),
+                    footer = document.getElementById('fmFooter');
+                ap.classList.add('open');
+                footer.classList.add('player-open');
+                document.getElementById('apTitle').textContent = file.name;
+                document.getElementById('apSub').textContent = 'Loading...';
+                if (!audioCtx) audioCtx = new(window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') await audioCtx.resume();
+                if (!analyser) { analyser = audioCtx.createAnalyser();
+                    analyser.fftSize = 64; }
+                const source = audioCtx.createMediaElementSource(currentAudioEl);
+                audioSourceNode = source;
+                source.connect(analyser);
+                analyser.connect(audioCtx.destination);
+                currentAudioEl.onloadedmetadata = () => { document.getElementById('apDuration').textContent =
+                        formatTime(currentAudioEl.duration);
+                    document.getElementById('apSub').textContent = 'Ready'; };
+                currentAudioEl.onplay = () => { document.getElementById('apIconPlay').style.display = 'none';
+                    document.getElementById('apIconPause').style.display = 'block';
+                    document.getElementById('apSub').textContent = 'Playing';
+                    startProgressInterval(); };
+                currentAudioEl.onpause = () => { document.getElementById('apIconPlay').style.display = 'block';
+                    document.getElementById('apIconPause').style.display = 'none';
+                    document.getElementById('apSub').textContent = 'Paused';
+                    stopProgressInterval(); };
+                currentAudioEl.onended = () => { document.getElementById('apIconPlay').style.display = 'block';
+                    document.getElementById('apIconPause').style.display = 'none';
+                    document.getElementById('apSub').textContent = 'Stopped';
+                    stopProgressInterval(); };
+                currentAudioEl.ontimeupdate = updateProgressUI;
+                currentAudioEl.play();
+                startViz();
+            } catch (err) { alert('音频播放失败: ' + err.message); }
+        }
+
+        function togglePlay() { if (!currentAudioEl) return;
+            currentAudioEl.paused ? currentAudioEl.play() : currentAudioEl.pause(); }
+
+        function closeAudioPlayer() {
+            if (currentAudioEl) { currentAudioEl.pause();
+                currentAudioEl.src = '';
+                currentAudioEl = null; }
+            if (audioSourceNode) { try { audioSourceNode.disconnect(); } catch (e) {} audioSourceNode = null; }
+            if (vizAnimId) { cancelAnimationFrame(vizAnimId);
+                vizAnimId = null; }
+            stopProgressInterval();
+            document.getElementById('audioPlayer').classList.remove('open');
+            document.getElementById('fmFooter').classList.remove('player-open');
+            document.getElementById('apIconPlay').style.display = 'block';
+            document.getElementById('apIconPause').style.display = 'none';
+            document.getElementById('apTitle').textContent = 'No audio';
+            document.getElementById('apSub').textContent = 'Stopped';
+        }
+
+        function updateProgressUI() {
+            if (!currentAudioEl || !currentAudioEl.duration) return;
+            const seek = document.getElementById('apSeekBar');
+            seek.value = (currentAudioEl.currentTime / currentAudioEl.duration) * 100;
+            document.getElementById('apCurrentTime').textContent = formatTime(currentAudioEl.currentTime);
+            document.getElementById('apDuration').textContent = formatTime(currentAudioEl.duration);
+        }
+
+        function startProgressInterval() { if (progressInterval) clearInterval(progressInterval);
+            progressInterval = setInterval(() => { if (currentAudioEl && !currentAudioEl.paused) updateProgressUI(); },
+            200); }
+
+        function stopProgressInterval() { if (progressInterval) { clearInterval(progressInterval);
+                progressInterval = null; } }
+
+        function startViz() {
+            const canvas = document.getElementById('apViz'),
+                container = canvas.parentElement;
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            const ctx = canvas.getContext('2d'),
+                bufferLength = analyser.frequencyBinCount,
+                dataArray = new Uint8Array(bufferLength);
+
+            function draw() {
+                vizAnimId = requestAnimationFrame(draw);
+                if (!analyser) return;
+                analyser.getByteFrequencyData(dataArray);
+                ctx.fillStyle = '#050505';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                const barW = (canvas.width / bufferLength) * 0.8,
+                    gap = (canvas.width / bufferLength) * 0.2;
+                let x = 0;
+                for (let i = 0; i < bufferLength; i++) {
+                    const h = (dataArray[i] / 255) * canvas.height * 0.9,
+                        hue = 160 + (i / bufferLength) * 60;
+                    ctx.fillStyle = 'hsl(' + hue + ',100%,55%)';
+                    ctx.fillRect(x, canvas.height - h, barW, h);
+                    x += barW + gap;
+                }
+            }
+            draw();
+        }
+        window.addEventListener('resize', () => {
+            const vizCanvas = document.getElementById('apViz');
+            if (vizCanvas) { vizCanvas.width = vizCanvas.parentElement.clientWidth;
+                vizCanvas.height = vizCanvas.parentElement.clientHeight; }
+        });
+
+        // ===== Window Controls =====
+        function toggleFM() {
+            if (fmLock) return;
+            fmLock = true;
+            const fm = document.getElementById('fileManager'),
+                fab = document.getElementById('fab');
+            const isClosing = !fm.classList.contains('minimized');
+            fm.classList.toggle('minimized');
+            if (isClosing) {
+                fab.classList.remove('hidden');
+                closeAudioPlayer();
+                closeVideoPlayer();
+                closeSidebar();
+                closeInfoPanel();
+            } else {
+                fab.classList.add('hidden');
+            }
+            setTimeout(() => { fmLock = false; }, 450);
+        }
+
+        function minimizeFM() {
+            const fm = document.getElementById('fileManager');
+            fm.style.transform = 'translate(-50%,-50%) scale(0.92)';
+            setTimeout(() => { fm.style.transform = ''; }, 200);
+        }
+
+        function updateTime() { document.getElementById('footerTime').textContent = new Date().toLocaleTimeString('zh-CN', {
+                hour12: false }); }
+        setInterval(updateTime, 1000);
+        updateTime();
+        renderFiles();
+
+        // ===== Phigros Background (by Gemini) =====
+        const canvas = document.getElementById('bgCanvas'),
+            ctxBg = canvas.getContext('2d');
+        let width, height, waveTime = 0;
+        const waveSpeed = 0.035;
+
+        function resize() { width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function project(x, y) { const cx = width / 2,
+                cy = height / 2,
+                dx = x - cx,
+                dy = y - cy,
+                dist = Math.sqrt(dx * dx + dy * dy),
+                maxDist = Math.sqrt(cx * cx + cy * cy),
+                factor = 1 + 0.22 * Math.pow(dist / maxDist, 2); return { x: cx + dx * factor, y: cy + dy * factor } }
+
+        function draw() {
+            ctxBg.clearRect(0, 0, width, height);
+            const bg = ctxBg.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, Math.max(width,
+                height) * 0.75);
+            bg.addColorStop(0, '#1a202c');
+            bg.addColorStop(0.55, '#0d1017');
+            bg.addColorStop(1, '#050608');
+            ctxBg.fillStyle = bg;
+            ctxBg.fillRect(0, 0, width, height);
+            const side = isMobile ? 60 : 95,
+                th = side * Math.sin(Math.PI / 3),
+                cols = Math.ceil(width / side) + 6,
+                rows = Math.ceil(height / th) + 8,
+                sx = -side * 2,
+                sy = -th * 4;
+            const grid = [];
+            for (let r = 0; r <= rows; r++) { grid[r] = []; const ry = sy + r * th; for (let c = 0; c <= cols; c++) { const
+                        rx = sx + c * side + (r % 2 === 0 ? 0 : side / 2);
+                    grid[r][c] = project(rx, ry) } }
+            waveTime += waveSpeed;
+            ctxBg.save();
+            ctxBg.globalCompositeOperation = 'screen';
+            const maxR = isMobile ? rows * 0.5 : rows;
+            for (let r = 0; r < maxR; r++) { for (let c = 0; c < cols; c++) { const p1 = grid[r][c],
+                        p2 = grid[r][c + 1],
+                        p3 = (r % 2 === 0) ? grid[r + 1][c] : grid[r + 1][c + 1],
+                        q1 = grid[r + 1][c],
+                        q2 = grid[r + 1][c + 1],
+                        q3 = (r % 2 === 0) ? grid[r][c + 1] : grid[r][c]; if (p1 && p2 && p3) glowTri(p1, p2, p3, r,
+                        maxR); if (q1 && q2 && q3) glowTri(q1, q2, q3, r, maxR) } }
+            ctxBg.restore();
+            ctxBg.save();
+            ctxBg.lineWidth = isMobile ? 0.8 : 1.2;
+            ctxBg.strokeStyle = 'rgba(120,205,255,0.35)';
+            ctxBg.shadowColor = 'rgba(80,190,255,0.6)';
+            ctxBg.shadowBlur = 4;
+            const stepR = isMobile ? 2 : 1;
+            for (let r = 0; r <= maxR; r += stepR) { ctxBg.beginPath(); for (let c = 0; c <= cols; c++) { const p = grid[
+                        r][c]; if (c === 0) ctxBg.moveTo(p.x, p.y);
+                    else ctxBg.lineTo(p.x, p.y) } ctxBg.stroke() }
+            for (let c = -maxR; c <= cols; c += stepR) { ctxBg.beginPath(); let s = false; for (let r = 0; r <= maxR; r +=
+                    stepR) { const ci = c + Math.floor(r / 2); if (ci >= 0 && ci <= cols) { const p = grid[r][ci]; if (!s) { ctxBg
+                            .moveTo(p.x, p.y);
+                        s = true } else ctxBg.lineTo(p.x, p.y) } } ctxBg.stroke() }
+            for (let c = 0; c <= cols + maxR; c += stepR) { ctxBg.beginPath(); let s = false; for (let r = 0; r <= maxR; r +=
+                    stepR) { const ci = c - Math.floor((r + 1) / 2); if (ci >= 0 && ci <= cols) { const p = grid[r][ci]; if (
+                            !s) { ctxBg.moveTo(p.x, p.y);
+                        s = true } else ctxBg.lineTo(p.x, p.y) } } ctxBg.stroke() }
+            ctxBg.restore();
+            ctxBg.save();
+            ctxBg.globalCompositeOperation = 'screen';
+            ctxBg.fillStyle = 'rgba(180,240,255,0.4)';
+            const dotStep = isMobile ? 2 : 1;
+            for (let r = 0; r <= maxR; r += dotStep)
+                for (let c = 0; c <= cols; c += dotStep) { const p = grid[r][c];
+                    ctxBg.beginPath();
+                    ctxBg.arc(p.x, p.y, isMobile ? 1.2 : 1.8, 0, Math.PI * 2);
+                    ctxBg.fill() }
+            ctxBg.restore();
+            ctxBg.fillStyle = 'rgba(0,0,0,0.25)';
+            const scanStep = isMobile ? 6 : 4;
+            for (let i = 0; i < height; i += scanStep) ctxBg.fillRect(0, i, width, 1.5);
+            ctxBg.fillStyle = 'rgba(255,255,255,0.02)';
+            for (let i = 1; i < height; i += scanStep) ctxBg.fillRect(0, i, width, 1);
+            requestAnimationFrame(draw);
+        }
+
+        function glowTri(p1, p2, p3, r, total) { const cx = (p1.x + p2.x + p3.x) / 3,
+                cy = (p1.y + p2.y + p3.y) / 3,
+                ph = (total - r) * 0.4 - waveTime; let br = Math.pow((Math.sin(ph) + 1) / 2, 5); if (br < 0.015)
+            return; const sh = 0.72,
+                sp1 = { x: cx + (p1.x - cx) * sh, y: cy + (p1.y - cy) * sh },
+                sp2 = { x: cx + (p2.x - cx) * sh, y: cy + (p2.y - cy) * sh },
+                sp3 = { x: cx + (p3.x - cx) * sh, y: cy + (p3.y - cy) * sh };
+            ctxBg.beginPath();
+            ctxBg.moveTo(sp1.x, sp1.y);
+            ctxBg.lineTo(sp2.x, sp2.y);
+            ctxBg.lineTo(sp3.x, sp3.y);
+            ctxBg.closePath();
+            ctxBg.fillStyle = 'rgba(110,215,255,' + (br * 0.45) + ')';
+            ctxBg.fill() }
+        draw();
+
+        // ===== Keyboard shortcut for mobile sidebar =====
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeSidebar();
+                closeInfoPanel();
+                closeVideoPlayer();
+            }
+        });
+
+        console.log('%c🐳 DeepSeek says: "File Manager is ready. Let the music play and the video roll."',
+            'color: #6ed7ff; font-size: 14px;');
+    </script>
+</body>
+</html>
